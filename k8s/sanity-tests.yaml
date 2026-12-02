@@ -1,0 +1,22 @@
+- name: cp-smoke
+  repetitions: 1
+  duration: 15s
+  loadgenerator_count: 1
+  node_count: 0
+  loadgenerator_hosts: loadgenerators
+  node_hosts: nodes
+  driver: hazelcast-enterprise5
+  version: maven=5.7.2
+  client_args: -Xms2g -Xmx2g
+  performance_monitor_interval_seconds: 1
+  verify_enabled: true
+  warmup_seconds: 2
+  cooldown_seconds: 0
+  test:
+  - class: com.hazelcast.simulator.tests.cp.IAtomicReferenceTest
+    valueSize: 1024
+    referenceCount: 10
+    cpGroupCount: 1
+    threadCount: 1
+    setProb: 0.5
+    getProb: 0.5

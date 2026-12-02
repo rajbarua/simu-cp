@@ -1,0 +1,6 @@
+---
+# Apply explicitly with: ansible-playbook k8s/deploy.yaml -e @k8s/vars/low-latency.yml
+hazelcast_jvm_args: [-Xms8g, -Xmx8g, '-XX:+UseZGC']
+hazelcast_member_properties:
+  hazelcast.phone.home.enabled: "false"
+  hazelcast.operation.response.thread.count: "0"

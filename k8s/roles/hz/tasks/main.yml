@@ -1,0 +1,154 @@
+---
+- name: Read Kubernetes version before changing workloads
+  ansible.builtin.command:
+    argv: [kubectl, version, --output=json]
+  register: kubernetes_version
+  changed_when: false
+
+- name: Require a Kubernetes version supported by the Operator
+  ansible.builtin.assert:
+    that:
+      - (kubernetes_version.stdout | from_json).serverVersion.major | int == 1
+      - (kubernetes_version.stdout | from_json).serverVersion.minor | regex_replace('[^0-9].*$', '') | int >= 26
+      - (kubernetes_version.stdout | from_json).serverVersion.minor | regex_replace('[^0-9].*$', '') | int <= 35
+    fail_msg: >-
+      Operator 5.20 supports Kubernetes 1.26 through 1.35.
+      This cluster uses {{ (kubernetes_version.stdout | from_json).serverVersion.gitVersion }}.
+      Create a supported GKE cluster; this playbook will not replace workloads on an unsupported version.
+
+- name: Add Hazelcast Helm repository
+  kubernetes.core.helm_repository:
+    name: hazelcast
+    repo_url: https://hazelcast-charts.s3.amazonaws.com/
+    force_update: true
+
+- name: Create benchmark namespace
+  kubernetes.core.k8s:
+    state: present
+    definition:
+      apiVersion: v1
+      kind: Namespace
+      metadata:
+        name: "{{ hazelcast_namespace }}"
+
+- name: Install Hazelcast Platform Operator
+  kubernetes.core.helm:
+    name: "{{ hazelcast_operator_release_name }}"
+    chart_ref: hazelcast/hazelcast-platform-operator
+    chart_version: "{{ hazelcast_operator_chart_version }}"
+    release_namespace: "{{ hazelcast_operator_namespace }}"
+    create_namespace: true
+    values:
+      watchedNamespaces: ["{{ hazelcast_namespace }}"]
+      phoneHomeEnabled: false
+    wait: true
+    wait_timeout: 10m
+
+- name: Create Hazelcast license secret
+  kubernetes.core.k8s:
+    state: present
+    definition:
+      apiVersion: v1
+      kind: Secret
+      metadata:
+        name: "{{ hazelcast_license_secret_name }}"
+        namespace: "{{ hazelcast_namespace }}"
+      type: Opaque
+      stringData:
+        license-key: "{{ hazelcast_license_key }}"
+  no_log: true
+
+- name: Deploy Operator-managed CP cluster
+  kubernetes.core.k8s:
+    state: present
+    definition: "{{ lookup('template', 'hazelcast.yaml.j2') | from_yaml }}"
+
+- name: Wait for the CP cluster to be running
+  kubernetes.core.k8s_info:
+    api_version: hazelcast.com/v1alpha1
+    kind: Hazelcast
+    name: "{{ hazelcast_resource_name }}"
+    namespace: "{{ hazelcast_namespace }}"
+  register: cp_cluster
+  until: >-
+    cp_cluster.resources | length > 0 and
+    (cp_cluster.resources[0].status.phase | default('')) == 'Running'
+  retries: 90
+  delay: 10
+
+- name: Deploy Operator-managed Management Center
+  kubernetes.core.k8s:
+    state: present
+    definition: "{{ lookup('template', 'management-center.yaml.j2') | from_yaml }}"
+
+- name: Wait for Management Center to be running
+  kubernetes.core.k8s_info:
+    api_version: hazelcast.com/v1alpha1
+    kind: ManagementCenter
+    name: "{{ hazelcast_resource_name }}-mancenter"
+    namespace: "{{ hazelcast_namespace }}"
+  register: management_center_status
+  until: >-
+    management_center_status.resources | length > 0 and
+    (management_center_status.resources[0].status.phase | default('')) == 'Running'
+  retries: 90
+  delay: 10
+
+- name: Wait for the Management Center service
+  kubernetes.core.k8s_info:
+    api_version: v1
+    kind: Service
+    name: "{{ hazelcast_resource_name }}-mancenter"
+    namespace: "{{ hazelcast_namespace }}"
+  register: management_center_service
+  until: management_center_service.resources | length > 0
+  retries: 60
+  delay: 5
+
+- name: Select the Operator-managed Management Center pods
+  ansible.builtin.set_fact:
+    management_center_service_selector: "{{ management_center_service.resources[0].spec.selector }}"
+
+- name: Expose Management Center publicly to the administrator IP
+  kubernetes.core.k8s:
+    state: present
+    definition: "{{ lookup('template', 'management-center-service.yaml.j2') | from_yaml }}"
+
+- name: Read Hazelcast member private pod addresses
+  ansible.builtin.command:
+    argv:
+      - kubectl
+      - get
+      - pod
+      - "{{ hazelcast_resource_name }}-{{ item }}"
+      - "--namespace={{ hazelcast_namespace }}"
+      - --output=jsonpath={.status.podIP}
+  loop: "{{ range(0, primary_cluster_size | int) | list }}"
+  register: hazelcast_member_service_addresses
+  until: hazelcast_member_service_addresses.stdout | trim | length > 0
+  retries: 30
+  delay: 5
+  changed_when: false
+
+- name: Render Simulator client configuration with all member addresses
+  ansible.builtin.template:
+    src: client-hazelcast.xml.j2
+    dest: "{{ playbook_dir }}/client-hazelcast.xml"
+    mode: "0644"
+
+- name: Wait for the Management Center public address
+  kubernetes.core.k8s_info:
+    api_version: v1
+    kind: Service
+    name: "{{ hazelcast_resource_name }}-mancenter-public"
+    namespace: "{{ hazelcast_namespace }}"
+  register: management_center_public_service
+  until: >-
+    management_center_public_service.resources | length > 0 and
+    management_center_public_service.resources[0].status.loadBalancer.ingress | default([]) | length > 0
+  retries: 60
+  delay: 10
+
+- name: Show Management Center URL
+  ansible.builtin.debug:
+    msg: "Management Center: http://{{ management_center_public_service.resources[0].status.loadBalancer.ingress[0].ip }}:8080"

@@ -1,0 +1,88 @@
+- name: atomic-long
+  repetitions: 1
+  duration: 60s
+  loadgenerator_count: 2
+  node_count: 0
+  loadgenerator_hosts: loadgenerators
+  node_hosts: nodes
+  driver: hazelcast-enterprise5
+  version: maven=5.7.2
+  client_args: -Xms2g -Xmx2g
+  performance_monitor_interval_seconds: 1
+  verify_enabled: false
+  warmup_seconds: 5
+  cooldown_seconds: 0
+  test:
+  - class: com.hazelcast.simulator.tests.concurrent.atomiclong.AtomicLongTest
+    countersLength: 1000
+    cpGroupCount: 3
+    threadCount: 4
+    getProb: 0.6
+    incrementAndGetProb: 0.2
+    setProb: 0.2
+    alterProb: 0
+    casProb: 0
+- name: atomic-reference-set
+  repetitions: 1
+  duration: 60s
+  loadgenerator_count: 2
+  node_count: 0
+  loadgenerator_hosts: loadgenerators
+  node_hosts: nodes
+  driver: hazelcast-enterprise5
+  version: maven=5.7.2
+  client_args: -Xms2g -Xmx2g
+  performance_monitor_interval_seconds: 1
+  verify_enabled: true
+  warmup_seconds: 5
+  cooldown_seconds: 0
+  test:
+  - class: com.hazelcast.simulator.tests.cp.IAtomicReferenceTest
+    valueSize: 131072
+    referenceCount: 100
+    cpGroupCount: 3
+    threadCount: 4
+    setProb: 1
+- name: atomic-reference-cas
+  repetitions: 1
+  duration: 60s
+  loadgenerator_count: 2
+  node_count: 0
+  loadgenerator_hosts: loadgenerators
+  node_hosts: nodes
+  driver: hazelcast-enterprise5
+  version: maven=5.7.2
+  client_args: -Xms2g -Xmx2g
+  performance_monitor_interval_seconds: 1
+  verify_enabled: true
+  warmup_seconds: 5
+  cooldown_seconds: 0
+  test:
+  - class: com.hazelcast.simulator.tests.cp.IAtomicReferenceTest
+    valueSize: 131072
+    referenceCount: 100
+    cpGroupCount: 3
+    threadCount: 4
+    setProb: 0
+    casProb: 1
+- name: fenced-lock
+  repetitions: 1
+  duration: 60s
+  loadgenerator_count: 2
+  node_count: 0
+  loadgenerator_hosts: loadgenerators
+  node_hosts: nodes
+  driver: hazelcast-enterprise5
+  version: maven=5.7.2
+  client_args: -Xms2g -Xmx2g
+  performance_monitor_interval_seconds: 1
+  verify_enabled: true
+  warmup_seconds: 5
+  cooldown_seconds: 0
+  test:
+  - class: com.hazelcast.simulator.tests.cp.FencedLockTest
+    contendedLockCount: 100
+    uncontendedLockCount: 100
+    threadCount: 1
+    acquireReleaseUncontendedProb: 0.95
+    acquireReleaseContendedProb: 0.05

@@ -1,0 +1,123 @@
+---
+- name: Remove this benchmark's GKE infrastructure and persisted data
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    ansible_python_interpreter: "{{ ansible_playbook_python }}"
+  vars_files:
+    - vars/main.yml
+  environment:
+    KUBECONFIG: "{{ kubeconfig_file }}"
+  tasks:
+    - name: Require explicit teardown intent
+      ansible.builtin.assert:
+        that:
+          - project_id | trim | length > 0
+          - confirm_destroy | default(false) | bool
+        fail_msg: This deletes the cluster, its CP data, and client VMs. Pass -e confirm_destroy=true and the deployment's project/settings.
+    - name: Authorize Google Cloud CLI
+      ansible.builtin.command:
+        argv: [gcloud, auth, activate-service-account, "--key-file={{ credentials_file }}", "--project={{ project_id }}"]
+      changed_when: false
+    - name: Find the benchmark cluster
+      ansible.builtin.command:
+        argv: [gcloud, container, clusters, list, "--project={{ project_id }}", "--filter=name={{ cluster_name }} AND location={{ zone }}", "--format=value(name)"]
+      register: cluster_list
+      changed_when: false
+    - name: Remove Kubernetes release before deleting the cluster
+      when: cluster_name in cluster_list.stdout_lines
+      block:
+        - name: Get the benchmark cluster credentials
+          ansible.builtin.command:
+            argv: [gcloud, container, clusters, get-credentials, "{{ cluster_name }}", "--zone={{ zone }}", "--project={{ project_id }}"]
+          changed_when: false
+        - name: Inspect Operator custom resource definitions
+          kubernetes.core.k8s_info:
+            api_version: apiextensions.k8s.io/v1
+            kind: CustomResourceDefinition
+            name: hazelcasts.hazelcast.com
+          register: operator_crd
+        - name: Delete Operator-managed benchmark resources
+          kubernetes.core.k8s:
+            api_version: hazelcast.com/v1alpha1
+            kind: "{{ item.kind }}"
+            name: "{{ item.name }}"
+            namespace: "{{ hazelcast_namespace }}"
+            state: absent
+            wait: true
+            wait_timeout: 900
+          loop:
+            - {kind: ManagementCenter, name: "{{ hazelcast_resource_name }}-mancenter"}
+            - {kind: Hazelcast, name: "{{ hazelcast_resource_name }}"}
+          when: operator_crd.resources | length > 0
+        - name: Delete the benchmark namespace and PVCs
+          kubernetes.core.k8s:
+            api_version: v1
+            kind: Namespace
+            name: "{{ hazelcast_namespace }}"
+            state: absent
+            wait: true
+            wait_timeout: 900
+        - name: Uninstall the benchmark Operator
+          kubernetes.core.helm:
+            name: "{{ hazelcast_operator_release_name }}"
+            release_namespace: "{{ hazelcast_operator_namespace }}"
+            state: absent
+            wait: true
+            wait_timeout: 10m
+        - name: Delete the benchmark GKE cluster
+          google.cloud.gcp_container_cluster:
+            name: "{{ cluster_name }}"
+            project: "{{ project_id }}"
+            zone: "{{ zone }}"
+            auth_kind: serviceaccount
+            service_account_file: "{{ credentials_file }}"
+            state: absent
+    - name: Delete benchmark load generator VMs
+      google.cloud.gcp_compute_instance:
+        name: "{{ client_machine_name }}-{{ item }}"
+        project: "{{ project_id }}"
+        zone: "{{ zone }}"
+        auth_kind: serviceaccount
+        service_account_file: "{{ credentials_file }}"
+        state: absent
+      loop: "{{ range(1, (client_machine_count | int) + 1) | list }}"
+    - name: Delete benchmark firewall rule
+      google.cloud.gcp_compute_firewall:
+        name: "{{ cluster_name }}-simulator"
+        project: "{{ project_id }}"
+        auth_kind: serviceaccount
+        service_account_file: "{{ credentials_file }}"
+        state: absent
+    - name: Delete benchmark subnet
+      google.cloud.gcp_compute_subnetwork:
+        name: "{{ cluster_name }}-network"
+        project: "{{ project_id }}"
+        region: "{{ region }}"
+        ip_cidr_range: 172.16.0.0/16
+        network:
+          selfLink: "https://www.googleapis.com/compute/v1/projects/{{ project_id }}/global/networks/{{ cluster_name }}-network"
+        auth_kind: serviceaccount
+        service_account_file: "{{ credentials_file }}"
+        state: absent
+      register: subnet_delete
+      until: subnet_delete is succeeded
+      retries: 12
+      delay: 10
+    - name: Delete benchmark VPC
+      google.cloud.gcp_compute_network:
+        name: "{{ cluster_name }}-network"
+        project: "{{ project_id }}"
+        auth_kind: serviceaccount
+        service_account_file: "{{ credentials_file }}"
+        state: absent
+      register: network_delete
+      until: network_delete is succeeded
+      retries: 12
+      delay: 10
+    - name: Remove generated local connection files
+      ansible.builtin.file:
+        path: "{{ playbook_dir }}/{{ item }}"
+        state: absent
+      loop: [.kubeconfig, inventory.yaml, client-hazelcast.xml]

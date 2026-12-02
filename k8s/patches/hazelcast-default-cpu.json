@@ -1,0 +1,8 @@
+{
+  "spec": {
+    "resources": {
+      "requests": {"cpu": "4"},
+      "limits": {"cpu": null}
+    }
+  }
+}

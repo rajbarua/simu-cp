@@ -1,0 +1,52 @@
+apiVersion: hazelcast.com/v1alpha1
+kind: Hazelcast
+metadata:
+  name: {{ hazelcast_resource_name }}
+  namespace: {{ hazelcast_namespace }}
+spec:
+  clusterName: {{ hazelcast_resource_name }}
+  clusterSize: {{ primary_cluster_size | int }}
+  repository: hazelcast/hazelcast-enterprise
+  version: {{ hazelcast_version | quote }}
+  licenseKeySecretName: {{ hazelcast_license_secret_name }}
+  cpSubsystem:
+    dataLoadTimeoutSeconds: 900
+    pvc:
+      accessModes: [ReadWriteOnce]
+      requestStorage: {{ cp_persistence_storage_size }}
+      storageClassName: {{ cp_persistence_storage_class }}
+  scheduling:
+    nodeSelector:
+      component: hazelcast-cluster
+    affinity:
+      podAntiAffinity:
+        requiredDuringSchedulingIgnoredDuringExecution:
+          - labelSelector:
+              matchLabels:
+                app.kubernetes.io/instance: {{ hazelcast_resource_name }}
+            topologyKey: kubernetes.io/hostname
+  resources:
+    requests:
+      cpu: "4"
+      memory: 12Gi
+    limits:
+      memory: 12Gi
+  jvm:
+    args:
+{% for arg in hazelcast_jvm_args %}
+      - {{ arg | to_json }}
+{% endfor %}
+{% if cp_snapshot_commit_count is defined %}
+      # Configuration overrides replace the CP block, so preserve all Operator CP settings.
+      - "-Dhz.cp-subsystem.cp-member-count={{ primary_cluster_size | int }}"
+      - "-Dhz.cp-subsystem.group-size={{ primary_cluster_size | int }}"
+      - "-Dhz.cp-subsystem.persistence-enabled=true"
+      - "-Dhz.cp-subsystem.base-dir=/data/cp-data"
+      - "-Dhz.cp-subsystem.data-load-timeout-seconds=900"
+      - "-Dhz.cp-subsystem.raft-algorithm.commit-index-advance-count-to-snapshot={{ cp_snapshot_commit_count | int }}"
+{% endif %}
+    gc:
+      logging: true
+  properties: {{ hazelcast_member_properties | to_json }}
+  managementCenter:
+    scriptingEnabled: true

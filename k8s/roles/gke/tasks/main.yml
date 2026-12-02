@@ -1,0 +1,164 @@
+- name: Authorize Google Cloud CLI
+  ansible.builtin.command:
+    argv:
+    - gcloud
+    - auth
+    - activate-service-account
+    - --key-file={{ credentials_file }}
+    - --project={{ project_id }}
+  changed_when: false
+- name: Inspect the existing GKE version before provisioning
+  ansible.builtin.command:
+    argv:
+      - gcloud
+      - container
+      - clusters
+      - list
+      - "--project={{ project_id }}"
+      - "--zone={{ zone }}"
+      - "--filter=name={{ cluster_name }}"
+      - --format=value(currentMasterVersion)
+  register: existing_gke_version
+  changed_when: false
+- name: Reject unsupported existing GKE clusters before changing infrastructure
+  ansible.builtin.assert:
+    that: >-
+      existing_gke_version.stdout | trim | length == 0 or
+      ((existing_gke_version.stdout | trim).split('.')[0] | int == 1 and
+       (existing_gke_version.stdout | trim).split('.')[1] | int >= 26 and
+       (existing_gke_version.stdout | trim).split('.')[1] | int <= 35)
+    fail_msg: >-
+      Existing GKE cluster {{ cluster_name }} uses {{ existing_gke_version.stdout | trim }};
+      Operator 5.20 requires Kubernetes 1.26 through 1.35. A supported replacement cluster is required.
+- name: Create Network for GKE Cluster
+  register: network
+  google.cloud.gcp_compute_network:
+    name: '{{ cluster_name }}-network'
+    project: '{{ project_id }}'
+    auth_kind: serviceaccount
+    service_account_file: '{{ credentials_file }}'
+    auto_create_subnetworks: 'false'
+    state: present
+- name: Create a subnet for GKE Cluster
+  register: subnet
+  google.cloud.gcp_compute_subnetwork:
+    name: '{{ cluster_name }}-network'
+    project: '{{ project_id }}'
+    auth_kind: serviceaccount
+    service_account_file: '{{ credentials_file }}'
+    region: '{{ region }}'
+    network: '{{ network }}'
+    ip_cidr_range: 172.16.0.0/16
+    state: present
+- name: Allow SSH and Simulator ports access to the subnet
+  google.cloud.gcp_compute_firewall:
+    name: '{{ cluster_name }}-simulator'
+    project: '{{ project_id }}'
+    auth_kind: serviceaccount
+    service_account_file: '{{ credentials_file }}'
+    network: '{{ network }}'
+    allowed:
+    - ip_protocol: tcp
+      ports:
+      - '22'
+      - 9000-9001
+    source_ranges:
+    - '{{ coordinator_cidr }}'
+    - 172.16.0.0/16
+    target_tags:
+    - simulator-access
+    state: present
+- name: Create VMs in the VPC network
+  loop: '{{ range(1, (client_machine_count | int) + 1) | list }}'
+  google.cloud.gcp_compute_instance:
+    name: '{{ client_machine_name }}-{{ item }}'
+    project: '{{ project_id }}'
+    auth_kind: serviceaccount
+    service_account_file: '{{ credentials_file }}'
+    zone: '{{ zone }}'
+    machine_type: '{{ client_machine_type }}'
+    disks:
+    - boot: true
+      auto_delete: true
+      initialize_params:
+        image: projects/ubuntu-os-cloud/global/images/family/ubuntu-2204-lts
+    network_interfaces:
+    - network: '{{ network }}'
+      subnetwork: '{{ subnet }}'
+      access_configs:
+      - name: External NAT
+        type: ONE_TO_ONE_NAT
+    tags:
+      items:
+      - simulator-access
+    metadata:
+      ssh-keys: '{{ client_machine_username }}:{{ lookup(''file'', ssh_pub_key_path ) }}'
+    state: present
+  register: client_vms
+- name: Create the GKE cluster
+  register: cluster
+  google.cloud.gcp_container_cluster:
+    name: '{{ cluster_name }}'
+    project: '{{ project_id }}'
+    resource_labels:
+      keep: 1d
+    auth_kind: serviceaccount
+    service_account_file: '{{ credentials_file }}'
+    zone: '{{ zone }}'
+    network: '{{ cluster_name }}-network'
+    subnetwork: '{{ cluster_name }}-network'
+    initial_node_count: '1'
+    initial_cluster_version: '{{ gke_version }}'
+    state: present
+- name: Create the GKE cluster node pool
+  register: node_pool
+  google.cloud.gcp_container_node_pool:
+    name: '{{ cluster_name }}-node-pool'
+    project: '{{ project_id }}'
+    auth_kind: serviceaccount
+    service_account_file: '{{ credentials_file }}'
+    zone: '{{ zone }}'
+    cluster: '{{ cluster }}'
+    version: '{{ gke_version }}'
+    config:
+      machine_type: '{{ node_machine_type }}'
+      disk_size_gb: '{{ disk_size_gb }}'
+      disk_type: '{{ disk_type }}'
+      labels:
+        component: hazelcast-cluster
+    initial_node_count: '{{ initial_node_count }}'
+    state: present
+- name: Create the MC node pool
+  register: node_pool
+  google.cloud.gcp_container_node_pool:
+    name: mc-node-pool
+    project: '{{ project_id }}'
+    auth_kind: serviceaccount
+    service_account_file: '{{ credentials_file }}'
+    zone: '{{ zone }}'
+    cluster: '{{ cluster }}'
+    version: '{{ gke_version }}'
+    config:
+      machine_type: '{{ mc_machine_type }}'
+      disk_size_gb: '{{ disk_size_gb }}'
+      disk_type: '{{ disk_type }}'
+      labels:
+        component: management-center
+    initial_node_count: '1'
+    state: present
+- name: Get the benchmark GKE cluster credentials
+  ansible.builtin.command:
+    argv:
+    - gcloud
+    - container
+    - clusters
+    - get-credentials
+    - '{{ cluster_name }}'
+    - --zone={{ zone }}
+    - --project={{ project_id }}
+  changed_when: false
+- name: Write GKE Simulator inventory
+  ansible.builtin.template:
+    src: inventory.yaml.j2
+    dest: '{{ playbook_dir }}/inventory.yaml'
+    mode: '0600'

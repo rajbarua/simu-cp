@@ -1,0 +1,14 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ hazelcast_resource_name }}-mancenter-public
+  namespace: {{ hazelcast_namespace }}
+spec:
+  type: LoadBalancer
+  loadBalancerSourceRanges:
+    - {{ coordinator_cidr | quote }}
+  selector: {{ management_center_service_selector | to_json }}
+  ports:
+    - name: http
+      port: 8080
+      targetPort: 8080

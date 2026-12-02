@@ -1,0 +1,140 @@
+# Short comparisons at 1,000 individual API calls/s total.
+- name: tuning-baseline-1k
+  repetitions: 1
+  duration: 75s
+  loadgenerator_count: 2
+  node_count: 0
+  loadgenerator_hosts: loadgenerators
+  node_hosts: nodes
+  driver: hazelcast-enterprise5
+  version: maven=5.7.2
+  client_args: -Xms2g -Xmx2g
+  performance_monitor_interval_seconds: 1
+  verify_enabled: true
+  warmup_seconds: 15
+  cooldown_seconds: 0
+  test:
+  - class: com.hazelcast.simucp.tests.SingleOperationFencedLockTest
+    locksPerThread: 32
+    threadCount: 40
+    ratePerSecond: 500
+- name: tuning-g2-t40-1k
+  repetitions: 1
+  duration: 75s
+  loadgenerator_count: 2
+  node_count: 0
+  loadgenerator_hosts: loadgenerators
+  node_hosts: nodes
+  driver: hazelcast-enterprise5
+  version: maven=5.7.2
+  client_args: -Xms2g -Xmx2g
+  performance_monitor_interval_seconds: 1
+  verify_enabled: true
+  warmup_seconds: 15
+  cooldown_seconds: 0
+  test:
+  - class: com.hazelcast.simucp.tests.SingleOperationFencedLockTest
+    locksPerThread: 32
+    threadCount: 40
+    ratePerSecond: 500
+    cpGroupCount: 2
+- name: tuning-g3-t40-1k
+  repetitions: 1
+  duration: 75s
+  loadgenerator_count: 2
+  node_count: 0
+  loadgenerator_hosts: loadgenerators
+  node_hosts: nodes
+  driver: hazelcast-enterprise5
+  version: maven=5.7.2
+  client_args: -Xms2g -Xmx2g
+  performance_monitor_interval_seconds: 1
+  verify_enabled: true
+  warmup_seconds: 15
+  cooldown_seconds: 0
+  test:
+  - class: com.hazelcast.simucp.tests.SingleOperationFencedLockTest
+    locksPerThread: 32
+    threadCount: 40
+    ratePerSecond: 500
+    cpGroupCount: 3
+- name: tuning-g6-t40-1k
+  repetitions: 1
+  duration: 75s
+  loadgenerator_count: 2
+  node_count: 0
+  loadgenerator_hosts: loadgenerators
+  node_hosts: nodes
+  driver: hazelcast-enterprise5
+  version: maven=5.7.2
+  client_args: -Xms2g -Xmx2g
+  performance_monitor_interval_seconds: 1
+  verify_enabled: true
+  warmup_seconds: 15
+  cooldown_seconds: 0
+  test:
+  - class: com.hazelcast.simucp.tests.SingleOperationFencedLockTest
+    locksPerThread: 32
+    threadCount: 40
+    ratePerSecond: 500
+    cpGroupCount: 6
+- name: tuning-g3-t4-1k
+  repetitions: 1
+  duration: 75s
+  loadgenerator_count: 2
+  node_count: 0
+  loadgenerator_hosts: loadgenerators
+  node_hosts: nodes
+  driver: hazelcast-enterprise5
+  version: maven=5.7.2
+  client_args: -Xms2g -Xmx2g
+  performance_monitor_interval_seconds: 1
+  verify_enabled: true
+  warmup_seconds: 15
+  cooldown_seconds: 0
+  test:
+  - class: com.hazelcast.simucp.tests.SingleOperationFencedLockTest
+    locksPerThread: 32
+    threadCount: 4
+    ratePerSecond: 500
+    cpGroupCount: 3
+- name: tuning-g1-t4-1k
+  repetitions: 1
+  duration: 75s
+  loadgenerator_count: 2
+  node_count: 0
+  loadgenerator_hosts: loadgenerators
+  node_hosts: nodes
+  driver: hazelcast-enterprise5
+  version: maven=5.7.2
+  client_args: -Xms2g -Xmx2g
+  performance_monitor_interval_seconds: 1
+  verify_enabled: true
+  warmup_seconds: 15
+  cooldown_seconds: 0
+  test:
+  - class: com.hazelcast.simucp.tests.SingleOperationFencedLockTest
+    locksPerThread: 32
+    threadCount: 4
+    ratePerSecond: 500
+    cpGroupCount: 1
+- name: tuning-client-r0-g3-t40-1k
+  repetitions: 1
+  duration: 75s
+  loadgenerator_count: 2
+  node_count: 0
+  loadgenerator_hosts: loadgenerators
+  node_hosts: nodes
+  driver: hazelcast-enterprise5
+  version: maven=5.7.2
+  client_args: -Xms2g -Xmx2g -Dhazelcast.client.response.thread.count=0
+  performance_monitor_interval_seconds: 1
+  verify_enabled: true
+  warmup_seconds: 15
+  cooldown_seconds: 0
+  test:
+  - class: com.hazelcast.simucp.tests.SingleOperationFencedLockTest
+    locksPerThread: 32
+    threadCount: 40
+    ratePerSecond: 500
+    cpGroupCount: 3

@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+repo_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+simulator_home="${SIMULATOR_HOME:-${repo_dir}/../hazelcast-simulator}"
+jar="${repo_dir}/target/simu-cp-tests-0.1.0-SNAPSHOT.jar"
+
+if [[ ! -f "${jar}" ]]; then
+    echo "Missing ${jar}. Run: mvn package" >&2
+    exit 1
+fi
+if [[ ! -d "${simulator_home}/bin" || ! -d "${simulator_home}/user-lib" ]]; then
+    echo "Set SIMULATOR_HOME to a built Hazelcast Simulator checkout." >&2
+    exit 1
+fi
+cp "${jar}" "${simulator_home}/user-lib/"
+echo "Installed $(basename "${jar}") into ${simulator_home}/user-lib"

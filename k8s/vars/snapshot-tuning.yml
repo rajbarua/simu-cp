@@ -1,0 +1,7 @@
+---
+# Retain the tested low-latency runtime and increase the Raft snapshot commit threshold tenfold.
+hazelcast_jvm_args: [-Xms8g, -Xmx8g, '-XX:+UseZGC']
+hazelcast_member_properties:
+  hazelcast.phone.home.enabled: "false"
+  hazelcast.operation.response.thread.count: "0"
+cp_snapshot_commit_count: 100000

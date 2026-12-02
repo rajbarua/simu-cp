@@ -1,0 +1,63 @@
+---
+- name: Deploy CP benchmarks on GKE with GCE load generators
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    ansible_python_interpreter: "{{ ansible_playbook_python }}"
+  vars_files:
+    - vars/main.yml
+  environment:
+    KUBECONFIG: "{{ kubeconfig_file }}"
+  pre_tasks:
+    - name: Validate deployment settings
+      ansible.builtin.assert:
+        that:
+          - project_id | trim | length > 0
+          - gke_version.split('.')[0] | int == 1
+          - gke_version.split('.')[1] | int >= 26
+          - gke_version.split('.')[1] | int <= 35
+          - coordinator_cidr | trim | length > 0
+          - coordinator_cidr != '0.0.0.0/0'
+          - primary_cluster_size | int in [3, 5, 7]
+          - initial_node_count | int >= primary_cluster_size | int
+          - client_machine_count | int > 0
+          - cp_snapshot_commit_count is not defined or (cp_snapshot_commit_count | int > 0 and cp_snapshot_commit_count | int <= 2147483647)
+        fail_msg: Set GCP_PROJECT_ID and SIMULATOR_ADMIN_SOURCE_CIDR; use Kubernetes 1.26 through 1.35 and provision at least one node per CP member (3, 5, or 7). If supplied, cp_snapshot_commit_count must be a positive 32-bit integer.
+    - name: Check license before provisioning resources
+      ansible.builtin.set_fact:
+        hazelcast_license_key: "{{ ((lookup('env', 'HAZELCAST_LICENSE_KEY') | trim) if (lookup('env', 'HAZELCAST_LICENSE_KEY') | trim | length > 0) else (lookup('file', hazelcast_license_file, errors='ignore') | default('', true) | trim)) }}"
+      no_log: true
+    - name: Require an Enterprise license
+      ansible.builtin.assert:
+        that: hazelcast_license_key | length > 0
+        fail_msg: Set HAZELCAST_LICENSE_KEY or hazelcast_license_file before deploying.
+    - name: Check local credential and SSH files before provisioning
+      ansible.builtin.stat:
+        path: "{{ item | expanduser }}"
+        get_checksum: false
+      loop:
+        - "{{ credentials_file }}"
+        - "{{ ssh_pub_key_path }}"
+        - "{{ ssh_private_key_path }}"
+      register: required_files
+    - name: Require credential and SSH files
+      ansible.builtin.assert:
+        that: item.stat.isreg | default(false)
+        quiet: true
+        fail_msg: "Missing local file: {{ item.item }}"
+      loop: "{{ required_files.results }}"
+      loop_control:
+        label: "{{ item.item }}"
+  roles:
+    - gke
+    - hz
+  post_tasks:
+    - name: Show kubectl commands for this deployment
+      ansible.builtin.debug:
+        msg:
+          - "Run these commands in your repo terminal:"
+          - "export KUBECONFIG={{ kubeconfig_file | quote }}"
+          - "kubectl config set-context --current --namespace={{ hazelcast_namespace | quote }}"
+          - "kubectl get pods"
+          - "kubectl get services"
